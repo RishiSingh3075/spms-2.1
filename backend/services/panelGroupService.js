@@ -186,9 +186,13 @@ const autoAssignGroupsToPanels = async (semester, academicYear) => {
 
     do {
       const slot = panelSlots[panelIndex];
-      // Guard: skip if semester or academicYear don't match
-      const semMatch = group.semester === slot.panel.semester &&
-                       group.academicYear === slot.panel.academicYear;
+      // Semester Mismatch Validation
+      const semMatch = Boolean(
+        group.semester && group.academicYear &&
+        slot.panel.semester && slot.panel.academicYear &&
+        group.semester === slot.panel.semester &&
+        group.academicYear === slot.panel.academicYear
+      );
 
       let hasConflict = false;
       if (group.allocatedFaculty && slot.panel.members) {
@@ -218,7 +222,7 @@ const autoAssignGroupsToPanels = async (semester, academicYear) => {
       skippedGroups.push({
         groupId: group._id,
         groupName: group.name,
-        reason: 'All panels at capacity or conflict of interest'
+        reason: 'All panels at capacity, conflict of interest, or semester mismatch'
       });
     }
   }
@@ -269,9 +273,13 @@ const moveGroupToPanel = async (groupId, targetPanelId) => {
     throw new Error('Target panel is not active');
   }
 
-  // Semester and academic year must match
-  if (group.semester !== targetPanel.semester || group.academicYear !== targetPanel.academicYear) {
-    throw new Error('Group and target panel must belong to the same semester and academic year.');
+  // Semester Mismatch Validation
+  if (!group.semester || !group.academicYear || !targetPanel.semester || !targetPanel.academicYear ||
+      group.semester !== targetPanel.semester || group.academicYear !== targetPanel.academicYear) {
+    const error = new Error('Cannot move group: group and target panel must belong to the same semester and academic year.');
+    error.status = 400;
+    error.statusCode = 400;
+    throw error;
   }
 
   // Conflict of Interest Validation
