@@ -13,6 +13,8 @@ const PanelConfiguration = require('../models/PanelConfiguration');
 const EvaluationMarks = require('../models/EvaluationMarks');
 const { runAllocationForGroups } = require('../services/allocationService');
 const panelAllocationService = require('../services/panelAllocationService');
+const { validatePanelMembers } = require('../utils/panelValidation');
+const panelGroupService = require('../services/panelGroupService');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 
@@ -6118,7 +6120,7 @@ const getPanelDetails = async (req, res) => {
   }
 };
 
-// Update panel members
+// Update panel members (with conveyer uniqueness validation)
 const updatePanelMembers = async (req, res) => {
   try {
     const { panelId } = req.params;
@@ -6139,18 +6141,12 @@ const updatePanelMembers = async (req, res) => {
       });
     }
 
-    // Ensure one conveyer
-    let conveyerCount = 0;
-    members.forEach(m => {
-      if (m.role === 'conveyer') conveyerCount++;
-    });
-
-    if (conveyerCount === 0) {
-      members[0].role = 'conveyer';
-    } else if (conveyerCount > 1) {
+    // Validate members: conveyer count, duplicates, and cross-panel conveyer uniqueness
+    const validation = await validatePanelMembers(members, panelId);
+    if (!validation.valid) {
       return res.status(400).json({
         success: false,
-        message: 'Only one member can be a conveyer'
+        message: validation.errors.join('; ')
       });
     }
 
@@ -6562,6 +6558,174 @@ const getGroupEvaluationMarks = async (req, res) => {
   }
 };
 
+// ============================================
+// PANEL GROUP ASSIGNMENT ENDPOINTS
+// ============================================
+
+// Get eligible groups for panel assignment
+const getEligibleGroups = async (req, res) => {
+  try {
+    const { semester, academicYear } = req.query;
+
+    if (!semester || !academicYear) {
+      return res.status(400).json({
+        success: false,
+        message: 'semester and academicYear are required'
+      });
+    }
+
+    const groups = await panelGroupService.getEligibleGroupsForSemester(
+      parseInt(semester),
+      academicYear
+    );
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        count: groups.length,
+        groups
+      }
+    });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      message: error.message
+    });
+  }
+};
+
+// Get all groups in a semester with assignment status breakdown
+const getSemesterGroups = async (req, res) => {
+  try {
+    const { semester, academicYear } = req.query;
+
+    if (!semester || !academicYear) {
+      return res.status(400).json({
+        success: false,
+        message: 'semester and academicYear are required'
+      });
+    }
+
+    const result = await panelGroupService.getAllGroupsInSemester(
+      parseInt(semester),
+      academicYear
+    );
+
+    return res.status(200).json({
+      success: true,
+      data: result
+    });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      message: error.message
+    });
+  }
+};
+
+// Auto-assign eligible groups to panels
+const autoAssignGroups = async (req, res) => {
+  try {
+    const { semester, academicYear } = req.body;
+
+    if (!semester || !academicYear) {
+      return res.status(400).json({
+        success: false,
+        message: 'semester and academicYear are required'
+      });
+    }
+
+    const result = await panelGroupService.autoAssignGroupsToPanels(
+      parseInt(semester),
+      academicYear
+    );
+
+    return res.status(200).json({
+      success: true,
+      data: result
+    });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      message: error.message
+    });
+  }
+};
+
+// Move a group to a different panel
+const moveGroup = async (req, res) => {
+  try {
+    const { panelId, groupId } = req.params;
+
+    if (!panelId || !groupId) {
+      return res.status(400).json({
+        success: false,
+        message: 'panelId and groupId are required'
+      });
+    }
+
+    const result = await panelGroupService.moveGroupToPanel(groupId, panelId);
+
+    return res.status(200).json({
+      success: true,
+      data: result
+    });
+  } catch (error) {
+    if (error.message.includes('not found')) {
+      return res.status(404).json({
+        success: false,
+        message: error.message
+      });
+    }
+    return res.status(400).json({
+      success: false,
+      message: error.message
+    });
+  }
+};
+
+// Deallocate a group from its panel
+const deallocateGroup = async (req, res) => {
+  try {
+    const { groupId } = req.params;
+
+    if (!groupId) {
+      return res.status(400).json({
+        success: false,
+        message: 'groupId is required'
+      });
+    }
+
+    const group = await Group.findById(groupId);
+    if (!group) {
+      return res.status(404).json({
+        success: false,
+        message: 'Group not found'
+      });
+    }
+
+    if (!group.panel) {
+      return res.status(400).json({
+        success: false,
+        message: 'Group is not assigned to any panel'
+      });
+    }
+
+    group.panel = null;
+    await group.save();
+
+    return res.status(200).json({
+      success: true,
+      message: 'Group deallocated successfully'
+    });
+  } catch (error) {
+    return res.status(400).json({
+      success: false,
+      message: error.message
+    });
+  }
+};
+
 module.exports = {
   getAdminProfile,
   updateAdminProfile,
@@ -6639,6 +6803,12 @@ module.exports = {
   deletePanel,
   getFacultyPanels,
   getFacultyEvaluations,
+  // Panel Group Management functions
+  getEligibleGroups,
+  getSemesterGroups,
+  autoAssignGroups,
+  moveGroup,
+  deallocateGroup,
   // Evaluation functions
   submitEvaluationMarks,
   getEvaluationStatus,

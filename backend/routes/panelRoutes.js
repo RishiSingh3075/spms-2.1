@@ -23,17 +23,36 @@ router.post('/generate', authenticateToken, adminController.generatePanelsForSem
 // Get panels by semester
 router.get('/semester', authenticateToken, adminController.getPanelsBySemester);
 
-// Get specific panel details
-router.get('/:panelId', authenticateToken, adminController.getPanelDetails);
-
-// Update panel members
-router.put('/:panelId/members', authenticateToken, adminController.updatePanelMembers);
-
 // Rotate conveyers
 router.post('/rotate-conveyers', authenticateToken, adminController.rotateConveyersForSemester);
 
 // Get panel load distribution
 router.get('/load-distribution', authenticateToken, adminController.getPanelLoadDistribution);
+
+// ============ PANEL GROUP ASSIGNMENT ============
+
+// Get eligible groups for panel assignment (has faculty, no panel yet)
+router.get('/groups/eligible', authenticateToken, adminController.getEligibleGroups);
+
+// Get all groups in a semester with assignment breakdown
+router.get('/groups/semester', authenticateToken, adminController.getSemesterGroups);
+
+// Auto-assign eligible groups to panels
+router.post('/groups/auto-assign', authenticateToken, adminController.autoAssignGroups);
+
+// Move a group to a different panel
+router.put('/:panelId/groups/:groupId/move', authenticateToken, adminController.moveGroup);
+
+// Deallocate a group from a panel
+router.put('/groups/:groupId/deallocate', authenticateToken, adminController.deallocateGroup);
+
+// ============ PANEL CRUD (wildcard :panelId routes MUST come after named routes) ============
+
+// Get specific panel details
+router.get('/:panelId', authenticateToken, adminController.getPanelDetails);
+
+// Update panel members (with conveyer uniqueness validation)
+router.put('/:panelId/members', authenticateToken, adminController.updatePanelMembers);
 
 // Delete panel
 router.delete('/:panelId', authenticateToken, adminController.deletePanel);
@@ -61,3 +80,4 @@ router.get('/semester-evaluations', authenticateToken, adminController.getSemest
 router.get('/group/:groupId/marks', authenticateToken, adminController.getGroupEvaluationMarks);
 
 module.exports = router;
+
